@@ -1,7 +1,8 @@
 import { db } from "./firebase-config.js";
 import {
-  addDoc, collection, doc, updateDoc, deleteDoc, serverTimestamp,
+  addDoc, collection, doc, updateDoc, deleteDoc, setDoc, serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { deklaration } from "./rezeptberechnung.js";
 import { chf, parseChf, toInput, esc } from "./geld.js";
 import { ALLERGENE, ABTEILUNGEN, EINHEITEN, LAGERHINWEISE, HINWEISE, abteilungLabel } from "./stammdaten.js";
 import { preislisteHtml, artikelblaetterHtml } from "./drucken.js";
@@ -13,6 +14,11 @@ export function initArtikel(session) {
   const isAdmin = session.profile.role === "admin";
   let artikel = [];
   let kategorien = [];
+  // Nur für den Admin geladen: Rezepte, Zutaten, Lieferanten und Einkaufsdaten (artikelEinkauf/<artikelId>)
+  let rezepte = [];
+  let zutaten = [];
+  let lieferanten = [];
+  let einkauf = {};
   let offen = null;      // Artikel in der Detailansicht
   let bearbeite = null;  // Artikel im Bearbeiten-Formular (null = neu)
 
@@ -52,6 +58,22 @@ export function initArtikel(session) {
   }
 
   // ---------- Hilfen ----------
+  const rezeptName = (id) => rezepte.find((r) => r.id === id)?.name || "";
+  const lieferantName = (id) => lieferanten.find((l) => l.id === id)?.name || "";
+  function herkunftText(a) {
+    if (a.eingekauft) {
+      const l = isAdmin ? lieferantName(einkauf[a.id]?.lieferantId) : "";
+      return `Eingekauft${l ? ` bei ${esc(l)}` : ""}`;
+    }
+    if (a.rezeptId) return `Eigene Herstellung${isAdmin && rezeptName(a.rezeptId) ? ` · Rezept «${esc(rezeptName(a.rezeptId))}»` : " (nach Rezept)"}`;
+    return "Eigene Herstellung";
+  }
+  // Marge = Verkaufspreis − Einkaufspreis (Preise wie erfasst, ohne MWST-Berücksichtigung)
+  function margeText(laden, tearoom, ek) {
+    if (ek == null) return "";
+    const teil = (name, vp) => (vp != null && vp > 0 ? `${name} ${chf(vp - ek)} (${Math.round((vp - ek) / vp * 100)} %)` : "");
+    return [teil("Laden", laden), teil("Tea Room", tearoom)].filter(Boolean).join(" · ");
+  }
   const katName = (a) => kategorien.find((k) => k.id === a.kategorieId)?.name || a.kategorieName || "Ohne Kategorie";
   const mengeText = (a) => (a.menge != null ? `${String(a.menge).replace(".", ",")} ${a.einheit || ""}`.trim() : "");
   const haltText = (a) => (a.haltbarkeitTage != null ? `${a.haltbarkeitTage} ${a.haltbarkeitTage === 1 ? "Tag" : "Tage"} haltbar` : "");
@@ -168,9 +190,12 @@ export function initArtikel(session) {
         ${zeile("Haltbarkeit", a.haltbarkeitTage != null ? `${a.haltbarkeitTage} ${a.haltbarkeitTage === 1 ? "Tag" : "Tage"}` : "")}
         ${zeile("Lagerung", esc(a.lagerung || ""))}
         ${zeile("Abteilungen", esc((a.abteilungen || []).map(abteilungLabel).join(", ")))}
+        ${zeile("Herkunft", herkunftText(a))}
+        ${isAdmin && a.eingekauft && einkauf[a.id]?.preis != null ? zeile("Einkaufspreis", `<span class="mono">${chf(einkauf[a.id].preis)}</span>`) : ""}
+        ${isAdmin && a.eingekauft ? zeile("Marge", esc(margeText(a.preisLaden, a.preisTearoom, einkauf[a.id]?.preis))) : ""}
       </div>
       <div class="detail-block">
-        <div class="db-title">Zutaten</div>
+        <div class="db-title">Zutaten${a.rezeptId ? ' <span class="aus-rezept">aus dem Rezept</span>' : ""}</div>
         <p class="zutaten-text">${a.zutaten ? esc(a.zutaten) : '<span class="hint-text">Keine Zutaten erfasst.</span>'}</p>
       </div>
       <div class="detail-block">
@@ -305,6 +330,79 @@ export function initArtikel(session) {
     row.querySelectorAll("button").forEach((x) => x.classList.toggle("active", x.dataset.stufe === (stufe || "")));
   }
 
+  // ---------- Herkunft: eigene Herstellung (mit/ohne Rezept) oder eingekauft ----------
+  let herkunft = "eigen";
+  function setzeHerkunft(wert) {
+    herkunft = wert;
+    f("a-herkunft").querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.wert === wert));
+    f("a-rezept-feld").style.display = wert === "eigen" ? "" : "none";
+    f("a-einkauf-feld").style.display = wert === "eingekauft" ? "" : "none";
+    rezeptAnwenden();
+    margeZeigen();
+  }
+  f("a-herkunft").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setzeHerkunft(b.dataset.wert); });
+
+  function fuelleRezeptAuswahl(aktuell) {
+    const wahl = rezepte.filter((r) => r.active !== false || r.id === aktuell);
+    f("a-rezept").innerHTML = '<option value="">– ohne Rezept (Angaben von Hand) –</option>' +
+      wahl.map((r) => `<option value="${r.id}">${esc(r.name)}${r.active === false ? " (inaktiv)" : ""}</option>`).join("");
+    f("a-rezept").value = wahl.some((r) => r.id === aktuell) ? aktuell : "";
+  }
+  function fuelleLieferantAuswahl(aktuell) {
+    const wahl = lieferanten.filter((l) => l.active !== false || l.id === aktuell);
+    f("a-lieferant").innerHTML = '<option value="">– kein Lieferant –</option>' +
+      wahl.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join("");
+    f("a-lieferant").value = wahl.some((l) => l.id === aktuell) ? aktuell : "";
+  }
+  const gewaehltesRezept = () => (herkunft === "eigen" ? f("a-rezept").value : "");
+  // Mit Rezept: Zutaten, Allergene und Hinweise kommen aus dem Rezept und sind gesperrt
+  let handWerte = null; // Eingaben von Hand, damit sie beim Wechsel zurück nicht verloren gehen
+  function rezeptAnwenden() {
+    const rid = gewaehltesRezept();
+    const info = f("a-rezept-info");
+    const sperren = !!rid;
+    if (sperren && !handWerte) {
+      handWerte = { zutaten: f("a-zutaten").value, allergene: leseAllergene(), hinweise: leseHinweise() };
+    }
+    if (!sperren && handWerte) {
+      f("a-zutaten").value = handWerte.zutaten;
+      ALLERGENE.forEach((x) => setzeAllergen(x.key, handWerte.allergene[x.key]));
+      HINWEISE.forEach((h) => setzeHinweis(h.key, handWerte.hinweise[h.key] === true));
+      handWerte = null;
+    }
+    f("a-zutaten").readOnly = sperren;
+    f("a-allergene").classList.toggle("gesperrt", sperren);
+    f("a-hinweise").classList.toggle("gesperrt", sperren);
+    if (!sperren) { info.innerHTML = ""; return; }
+    const d = deklaration(rid, rezepte, zutaten);
+    if (d.fehler) { info.innerHTML = `<p class="error-text" style="margin:6px 0 0;">${esc(d.fehler)}</p>`; return; }
+    f("a-zutaten").value = d.zutaten;
+    ALLERGENE.forEach((x) => setzeAllergen(x.key, d.allergene[x.key]));
+    HINWEISE.forEach((h) => setzeHinweis(h.key, d.hinweise[h.key] === true));
+    info.innerHTML = '<p class="hint-text" style="margin:6px 0 0;">Zutaten, Allergene und Hinweise kommen aus dem Rezept und werden bei Änderungen am Rezept oder an den Zutaten automatisch nachgeführt.</p>' +
+      d.warnungen.map((w) => `<p class="warn-text">${esc(w)}</p>`).join("");
+  }
+  f("a-rezept").addEventListener("change", rezeptAnwenden);
+  function margeZeigen() {
+    const ek = parseChf(f("a-einkaufspreis").value);
+    const vl = parseChf(f("a-preis-laden").value);
+    const vt = parseChf(f("a-preis-tearoom").value);
+    const t = herkunft === "eingekauft" && ek != null && !Number.isNaN(ek)
+      ? margeText(Number.isNaN(vl) ? null : vl, Number.isNaN(vt) ? null : vt, ek) : "";
+    f("a-marge").textContent = t ? `Marge: ${t} – ohne MWST gerechnet` : "";
+  }
+  ["a-einkaufspreis", "a-preis-laden", "a-preis-tearoom"].forEach((id) => f(id).addEventListener("input", margeZeigen));
+  function leseAllergene() {
+    const o = {};
+    f("a-allergene").querySelectorAll(".allergen-row").forEach((r) => { if (r.dataset.stufe) o[r.dataset.key] = r.dataset.stufe; });
+    return o;
+  }
+  function leseHinweise() {
+    const o = {};
+    f("a-hinweise").querySelectorAll(".hinweis-row").forEach((r) => { o[r.dataset.key] = r.dataset.ja === "1"; });
+    return o;
+  }
+
   // ---------- Art.-Nr. aus dem Bereich der Kategorie ----------
   let autoNr = null; // zuletzt automatisch vorgeschlagene Nummer
   const kategorieVon = (id) => kategorien.find((k) => k.id === id);
@@ -376,6 +474,12 @@ export function initArtikel(session) {
     f("a-abteilungen").querySelectorAll("input").forEach((i) => { i.checked = (a?.abteilungen || []).includes(i.value); });
     ALLERGENE.forEach((x) => setzeAllergen(x.key, a?.allergene?.[x.key]));
     HINWEISE.forEach((h) => setzeHinweis(h.key, a?.hinweise?.[h.key] === true));
+    handWerte = null;
+    fuelleRezeptAuswahl(a?.rezeptId || "");
+    const ek = a ? einkauf[a.id] : null;
+    fuelleLieferantAuswahl(ek?.lieferantId || "");
+    f("a-einkaufspreis").value = toInput(ek?.preis);
+    setzeHerkunft(a?.eingekauft ? "eingekauft" : "eigen");
     f("edit-extra").style.display = a && !kopie ? "flex" : "none";
     if (a && !kopie) f("edit-toggle").textContent = a.active === false ? "Wieder aktivieren" : "Deaktivieren";
     closeModal("detail-modal");
@@ -434,11 +538,20 @@ export function initArtikel(session) {
       err.textContent = "«Haltbarkeit» bitte als ganze Anzahl Tage eingeben."; return;
     }
 
-    const allergene = {};
-    f("a-allergene").querySelectorAll(".allergen-row").forEach((r) => { if (r.dataset.stufe) allergene[r.dataset.key] = r.dataset.stufe; });
+    const eingekauft = herkunft === "eingekauft";
+    const rezeptId = gewaehltesRezept();
+    const einkaufspreis = eingekauft ? parseChf(f("a-einkaufspreis").value) : null;
+    if (Number.isNaN(einkaufspreis)) { err.textContent = "«Einkaufspreis» ist keine gültige Zahl."; return; }
+    const lieferantId = eingekauft ? f("a-lieferant").value : "";
 
-    const hinweise = {};
-    f("a-hinweise").querySelectorAll(".hinweis-row").forEach((r) => { hinweise[r.dataset.key] = r.dataset.ja === "1"; });
+    let zutatenText = f("a-zutaten").value.trim();
+    let allergene = leseAllergene();
+    let hinweise = leseHinweise();
+    if (rezeptId) {
+      const d = deklaration(rezeptId, rezepte, zutaten);
+      if (d.fehler) { err.textContent = `Rezept: ${d.fehler}`; return; }
+      zutatenText = d.zutaten; allergene = d.allergene; hinweise = d.hinweise;
+    }
 
     const daten = {
       artikelnummer,
@@ -454,7 +567,9 @@ export function initArtikel(session) {
       haltbarkeitTage,
       saison: f("a-saison").checked,
       lagerung,
-      zutaten: f("a-zutaten").value.trim(),
+      zutaten: zutatenText,
+      eingekauft,
+      rezeptId,
       allergene,
       hinweise,
       updatedAt: serverTimestamp(),
@@ -464,13 +579,17 @@ export function initArtikel(session) {
     const btn = f("edit-save");
     btn.disabled = true;
     try {
-      if (bearbeite) {
-        await updateDoc(doc(db, "artikel", bearbeite.id), daten);
-        toast(`«${name}» gespeichert`);
-      } else {
-        await addDoc(collection(db, "artikel"), { ...daten, active: true, createdAt: serverTimestamp() });
-        toast(`«${name}» angelegt`);
+      let id = bearbeite?.id;
+      if (bearbeite) await updateDoc(doc(db, "artikel", id), daten);
+      else id = (await addDoc(collection(db, "artikel"), { ...daten, active: true, createdAt: serverTimestamp() })).id;
+      // Einkaufspreis und Lieferant getrennt speichern (nur für den Admin lesbar)
+      const alt = einkauf[id];
+      if (!eingekauft || (einkaufspreis === null && !lieferantId)) {
+        if (alt) await deleteDoc(doc(db, "artikelEinkauf", id));
+      } else if (!alt || alt.preis !== einkaufspreis || (alt.lieferantId || "") !== lieferantId) {
+        await setDoc(doc(db, "artikelEinkauf", id), { preis: einkaufspreis, lieferantId, updatedAt: serverTimestamp(), updatedBy: session.profile.name || "" });
       }
+      toast(bearbeite ? `«${name}» gespeichert` : `«${name}» angelegt`);
       closeModal("edit-modal");
     } catch (e) {
       console.error(e);
@@ -496,6 +615,7 @@ export function initArtikel(session) {
     if (!confirm(`«${bearbeite.name}» endgültig löschen? Das kann nicht rückgängig gemacht werden.\n\nTipp: «Deaktivieren» blendet den Artikel nur aus.`)) return;
     try {
       await deleteDoc(doc(db, "artikel", bearbeite.id));
+      if (einkauf[bearbeite.id]) await deleteDoc(doc(db, "artikelEinkauf", bearbeite.id));
       toast("Artikel gelöscht");
       closeModal("edit-modal");
     } catch (e) { console.error(e); toast("Löschen fehlgeschlagen"); }
@@ -518,5 +638,20 @@ export function initArtikel(session) {
       }
     },
     setKategorien(list) { kategorien = list; fuelleKategorieFilter(); render(); },
+    setRezepte(list) { rezepte = list; nachStammdaten(); },
+    setZutaten(list) { zutaten = list; nachStammdaten(); },
+    setLieferanten(list) { lieferanten = list; nachStammdaten(); },
+    setEinkauf(map) { einkauf = map; nachStammdaten(); },
   };
+
+  // Offene Ansichten nachführen, wenn Rezepte, Zutaten usw. nachgeladen werden
+  function nachStammdaten() {
+    if (offen && document.getElementById("detail-modal").classList.contains("active")) zeigeDetail(artikel.find((a) => a.id === offen.id) || offen);
+    if (f("edit-modal").classList.contains("active")) {
+      const r = f("a-rezept").value, l = f("a-lieferant").value;
+      fuelleRezeptAuswahl(r);
+      fuelleLieferantAuswahl(l);
+      if (gewaehltesRezept()) rezeptAnwenden();
+    }
+  }
 }

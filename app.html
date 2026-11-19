@@ -189,6 +189,26 @@
     </div>
 
     <div class="field">
+      <label>Herkunft</label>
+      <div class="seg seg-wide" id="a-herkunft">
+        <button type="button" data-wert="eigen" class="active">Eigene Herstellung</button>
+        <button type="button" data-wert="eingekauft">Eingekauft</button>
+      </div>
+    </div>
+    <div class="field" id="a-rezept-feld">
+      <label for="a-rezept">Rezept</label>
+      <select id="a-rezept"></select>
+      <div id="a-rezept-info"></div>
+    </div>
+    <div id="a-einkauf-feld" style="display:none;">
+      <div class="form-row-2">
+        <div class="field"><label for="a-lieferant">Lieferant</label><select id="a-lieferant"></select></div>
+        <div class="field"><label for="a-einkaufspreis">Einkaufspreis (CHF)</label><input type="text" id="a-einkaufspreis" inputmode="decimal" placeholder="pro Verkaufseinheit"></div>
+      </div>
+      <p class="hint-text" id="a-marge" style="margin:-6px 0 14px;"></p>
+    </div>
+
+    <div class="field">
       <label for="a-zutaten">Zutaten</label>
       <textarea id="a-zutaten" rows="4" maxlength="3000" placeholder="z.B. Weizenmehl, Wasser, Roggenmehl, Salz, Hefe"></textarea>
     </div>

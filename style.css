@@ -451,3 +451,10 @@ h3.section-title { font-size: 16px; font-weight: 600; margin: 0 0 14px; }
 #filter-unterkategorie { grid-column: 1 / -1; }
 .uk-form { padding: 14px; margin-top: 12px; box-shadow: none; }
 .uk-form-title { font-weight: 600; font-size: 14px; margin-bottom: 10px; }
+
+/* Herkunft / Rezept */
+.allergen-grid.gesperrt { pointer-events: none; opacity: .75; }
+textarea[readonly] { background: var(--m-card-soft) !important; color: var(--m-muted); }
+.aus-rezept { text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 500; margin-left: 6px; padding: 1px 7px;
+  border-radius: 999px; background: var(--m-t-orange-bg); color: var(--m-t-orange-fg); }
+.warn-text { color: var(--m-warning); font-size: 12.5px; margin: 6px 0 0; }
