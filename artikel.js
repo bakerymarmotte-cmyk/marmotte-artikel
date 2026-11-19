@@ -23,6 +23,15 @@ export function initArtikel(session) {
   const inaktivEl = document.getElementById("zeige-inaktive");
   const saisonEl = document.getElementById("nur-saison");
   const ukFilterEl = document.getElementById("filter-unterkategorie");
+  const sortEl = document.getElementById("sortierung");
+
+  // Sortierung innerhalb einer (Unter-)Kategorie: nach Art.-Nr. (Standard) oder alphabetisch.
+  // Die Wahl wird pro Gerät gemerkt.
+  try { const s = localStorage.getItem("artikel-sortierung"); if (s === "nr" || s === "name") sortEl.value = s; } catch { /* egal */ }
+  sortEl.addEventListener("change", () => {
+    try { localStorage.setItem("artikel-sortierung", sortEl.value); } catch { /* egal */ }
+    render();
+  });
 
   abtFilterEl.innerHTML = '<option value="">Alle Abteilungen</option>' +
     ABTEILUNGEN.map((a) => `<option value="${a.key}">${esc(a.label)}</option>`).join("");
@@ -58,6 +67,12 @@ export function initArtikel(session) {
     const i = unterVon(kat).findIndex((u) => u.id === a.unterkategorieId);
     return i < 0 ? -1 : i; // ohne Unterkategorie zuerst
   };
+  // Art.-Nr. als Zahl vergleichen (1002 vor 1010); Artikel ohne Nummer zuletzt
+  const nrWert = (a) => { const n = Number(a.artikelnummer); return a.artikelnummer && Number.isFinite(n) ? n : Infinity; };
+  const nachNr = (x, y) => nrWert(x) - nrWert(y) ||
+    String(x.artikelnummer || "").localeCompare(String(y.artikelnummer || ""), "de", { numeric: true }) ||
+    x.name.localeCompare(y.name, "de");
+  const nachName = (x, y) => x.name.localeCompare(y.name, "de", { numeric: true });
 
   // ---------- Liste ----------
   function gefiltert() {
@@ -94,7 +109,8 @@ export function initArtikel(session) {
 
     listEl.innerHTML = namen.map((name) => {
       // Innerhalb der Kategorie nach Unterkategorie ordnen; Zwischentitel bei jedem Wechsel
-      const liste = [...gruppen.get(name)].sort((x, y) => unterRang(x) - unterRang(y));
+      const reihe = sortEl.value === "name" ? nachName : nachNr;
+      const liste = [...gruppen.get(name)].sort((x, y) => unterRang(x) - unterRang(y) || reihe(x, y));
       let letzte = null;
       return `
       <div class="m-section-title">${esc(name)}</div>
@@ -333,16 +349,18 @@ export function initArtikel(session) {
   f("a-kategorie").addEventListener("change", () => { fuelleUnterAuswahl(null); nummerVorschlagen(); });
   f("a-unterkategorie").addEventListener("change", nummerVorschlagen);
 
-  function oeffneFormular(a) {
-    bearbeite = a || null;
-    f("edit-title").textContent = a ? "Artikel bearbeiten" : "Neuer Artikel";
+  // a = Artikel zum Bearbeiten (null = neu). kopie = true: neuer Artikel mit den Angaben von a
+  function oeffneFormular(a, kopie = false) {
+    bearbeite = kopie ? null : (a || null);
+    f("edit-title").textContent = kopie ? "Artikel duplizieren" : a ? "Artikel bearbeiten" : "Neuer Artikel";
     f("edit-error").textContent = "";
     fuelleKategorieAuswahl(a?.kategorieId);
-    f("a-name").value = a?.name || "";
-    f("a-nummer").value = a?.artikelnummer || "";
+    f("a-name").value = a ? (kopie ? `${a.name} (Kopie)` : a.name) : "";
+    f("a-nummer").value = kopie ? "" : (a?.artikelnummer || "");
     autoNr = null;
     fuelleUnterAuswahl(a?.unterkategorieId);
     zeigeBereich();
+    if (kopie) nummerVorschlagen(); // nächste freie Nummer im gleichen Bereich
     const lager = a?.lagerung || "";
     const ausListe = !lager || LAGERHINWEISE.includes(lager);
     f("a-lagerung").value = ausListe ? lager : "__eigen";
@@ -358,11 +376,12 @@ export function initArtikel(session) {
     f("a-abteilungen").querySelectorAll("input").forEach((i) => { i.checked = (a?.abteilungen || []).includes(i.value); });
     ALLERGENE.forEach((x) => setzeAllergen(x.key, a?.allergene?.[x.key]));
     HINWEISE.forEach((h) => setzeHinweis(h.key, a?.hinweise?.[h.key] === true));
-    f("edit-extra").style.display = a ? "flex" : "none";
-    if (a) f("edit-toggle").textContent = a.active === false ? "Wieder aktivieren" : "Deaktivieren";
+    f("edit-extra").style.display = a && !kopie ? "flex" : "none";
+    if (a && !kopie) f("edit-toggle").textContent = a.active === false ? "Wieder aktivieren" : "Deaktivieren";
     closeModal("detail-modal");
     openModal("edit-modal");
     if (!a) setTimeout(() => f("a-kategorie").focus(), 50);
+    if (kopie) setTimeout(() => { f("a-name").focus(); f("a-name").select(); }, 50);
   }
 
   f("artikel-neu").addEventListener("click", () => {
@@ -371,6 +390,13 @@ export function initArtikel(session) {
   });
   f("detail-edit").addEventListener("click", () => oeffneFormular(offen));
   f("edit-cancel").addEventListener("click", () => closeModal("edit-modal"));
+  // Duplizieren: gleicher Artikel als Vorlage, neuer Name und nächste freie Art.-Nr.
+  f("edit-duplizieren").addEventListener("click", () => {
+    if (!bearbeite) return;
+    const vorlage = bearbeite;
+    closeModal("edit-modal");
+    oeffneFormular(vorlage, true);
+  });
 
   f("edit-save").addEventListener("click", async () => {
     const err = f("edit-error");

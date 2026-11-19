@@ -274,7 +274,8 @@ h3.section-title { font-size: 16px; font-weight: 600; margin: 0 0 14px; }
 .filter-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
 .filter-row select { padding: 9px 10px; font-size: 14px; width: 100%; min-width: 0; }
 .list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px 10px; }
-.list-checks { display: flex; gap: 14px; }
+.list-checks { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.sort-select { font-size: 13px; padding: 4px 6px; }
 .check-inline { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--m-muted); cursor: pointer; }
 .list-btns { margin-bottom: 8px; }
 .list-btns .btn { padding: 11px 14px; }

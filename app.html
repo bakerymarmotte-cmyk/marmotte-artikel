@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon-180.png">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#f5f4f2">
-<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Artikel">
 <link rel="stylesheet" href="https://bakerymarmotte-cmyk.github.io/marmotte-design/marmotte.css">
@@ -60,6 +60,10 @@
     <div class="list-head">
       <span class="hint-text" id="artikel-anzahl"></span>
       <div class="list-checks">
+        <select id="sortierung" class="sort-select" aria-label="Sortierung">
+          <option value="nr">Nach Art.-Nr.</option>
+          <option value="name">Alphabetisch</option>
+        </select>
         <label class="check-inline"><input type="checkbox" id="nur-saison"> Nur Saison</label>
         <label class="check-inline admin-only"><input type="checkbox" id="zeige-inaktive"> Inaktive zeigen</label>
       </div>
@@ -205,6 +209,7 @@
       <button class="btn btn-primary" id="edit-save" type="button"><i data-icon="save" data-size="16"></i> Speichern</button>
     </div>
     <div class="edit-extra" id="edit-extra">
+      <button class="btn btn-secondary btn-small" id="edit-duplizieren" type="button"><i data-icon="plus" data-size="14"></i> Duplizieren</button>
       <button class="btn btn-secondary btn-small" id="edit-toggle" type="button"></button>
       <button class="btn btn-danger btn-small" id="edit-delete" type="button"><i data-icon="trash-2" data-size="14"></i> Löschen</button>
     </div>
