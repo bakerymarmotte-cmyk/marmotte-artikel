@@ -511,9 +511,6 @@ export function initArtikel(session) {
     if (!kategorieId) { err.textContent = "Bitte eine Kategorie wählen."; return; }
     const unterkategorieId = unterVon(kategorieVon(kategorieId)).length ? f("a-unterkategorie").value : "";
     if (unterVon(kategorieVon(kategorieId)).length && !unterkategorieId) { err.textContent = "Bitte eine Unterkategorie wählen."; return; }
-    if (artikel.some((a) => a.name.toLowerCase() === name.toLowerCase() && a.id !== bearbeite?.id)) {
-      err.textContent = "Es gibt bereits einen Artikel mit diesem Namen."; return;
-    }
     const artikelnummer = f("a-nummer").value.trim();
     if (artikelnummer) {
       const doppelt = artikel.find((a) => (a.artikelnummer || "").toLowerCase() === artikelnummer.toLowerCase() && a.id !== bearbeite?.id);
@@ -532,6 +529,17 @@ export function initArtikel(session) {
     const mengeTxt = f("a-menge").value.trim().replace(",", ".");
     const menge = mengeTxt === "" ? null : Number(mengeTxt);
     if (menge !== null && !(menge > 0)) { err.textContent = "«Menge» muss eine Zahl grösser als 0 sein."; return; }
+    // Gleicher Name ist erlaubt, wenn sich die Menge unterscheidet (z.B. Milch 200 ml / 300 ml)
+    const einheitNeu = menge !== null ? f("a-einheit").value : null;
+    const gleich = artikel.find((a) => a.id !== bearbeite?.id &&
+      a.name.toLowerCase() === name.toLowerCase() &&
+      (a.menge ?? null) === menge && (a.menge == null || (a.einheit || null) === einheitNeu));
+    if (gleich) {
+      err.textContent = menge === null
+        ? "Es gibt bereits einen Artikel mit diesem Namen ohne Menge. Bitte eine Menge angeben, um sie zu unterscheiden."
+        : `Es gibt bereits «${name}» mit ${String(menge).replace(".", ",")} ${einheitNeu}.`;
+      return;
+    }
     const haltTxt = f("a-haltbarkeit").value.trim();
     const haltbarkeitTage = haltTxt === "" ? null : Number(haltTxt);
     if (haltbarkeitTage !== null && !(Number.isInteger(haltbarkeitTage) && haltbarkeitTage >= 0)) {
