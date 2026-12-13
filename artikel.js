@@ -4,7 +4,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { deklaration } from "./rezeptberechnung.js";
 import { chf, parseChf, toInput, esc } from "./geld.js";
-import { ALLERGENE, ABTEILUNGEN, EINHEITEN, LAGERHINWEISE, HINWEISE, abteilungLabel } from "./stammdaten.js";
+import { ALLERGENE, ABTEILUNGEN, EINHEITEN, FORMEN, LAGERHINWEISE, HINWEISE, abteilungLabel } from "./stammdaten.js";
 import { preislisteHtml, artikelblaetterHtml } from "./drucken.js";
 import { unterVon } from "./unterkategorien.js";
 import { toast, openModal, closeModal } from "./ui.js";
@@ -106,7 +106,7 @@ export function initArtikel(session) {
       (!katFilterEl.value || a.kategorieId === katFilterEl.value) &&
       (!ukFilterEl.value || a.unterkategorieId === ukFilterEl.value) &&
       (!abtFilterEl.value || (a.abteilungen || []).includes(abtFilterEl.value)) &&
-      (!q || a.name.toLowerCase().includes(q) || (a.artikelnummer || "").toLowerCase().includes(q) || (a.zutaten || "").toLowerCase().includes(q))
+      (!q || a.name.toLowerCase().includes(q) || (a.artikelnummer || "").toLowerCase().includes(q) || (a.form || "").toLowerCase().includes(q) || (a.zutaten || "").toLowerCase().includes(q))
     );
   }
 
@@ -134,7 +134,7 @@ export function initArtikel(session) {
     const alleOffen = !!(sucheEl.value.trim() || katFilterEl.value || ukFilterEl.value || saisonEl.checked);
     const offenAttr = (key) => (alleOffen || offeneGruppen.has(key) ? " open" : "");
     const artikelHtml = (a) => {
-      const sub = [a.artikelnummer ? `Nr. ${a.artikelnummer}` : "", mengeText(a), haltText(a)].filter(Boolean).join(" · ");
+      const sub = [a.artikelnummer ? `Nr. ${a.artikelnummer}` : "", a.form || "", mengeText(a), haltText(a)].filter(Boolean).join(" · ");
       const enth = allergenListe(a, "enthalten").map((x) => x.kurz);
       return `
         <button class="art-item ${a.active === false ? "is-inactive" : ""}" data-id="${a.id}" type="button">
@@ -212,6 +212,7 @@ export function initArtikel(session) {
         <div class="preis-box"><span>Preis Tea Room</span><strong class="mono">${preis(a.preisTearoom)}</strong></div>
       </div>
       <div class="detail-grid">
+        ${zeile("Form", esc(a.form || ""))}
         ${zeile("Menge", esc(mengeText(a)))}
         ${zeile("Haltbarkeit", a.haltbarkeitTage != null ? `${a.haltbarkeitTage} ${a.haltbarkeitTage === 1 ? "Tag" : "Tage"}` : "")}
         ${zeile("Lagerung", esc(a.lagerung || ""))}
@@ -308,6 +309,14 @@ export function initArtikel(session) {
     if (eigen) f("a-lagerung-eigen").focus();
   });
   f("a-einheit").innerHTML = EINHEITEN.map((e) => `<option value="${e}">${e}</option>`).join("");
+  f("a-form").innerHTML = '<option value="">– keine –</option>' +
+    FORMEN.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join("") +
+    '<option value="__eigen">Eigener Text …</option>';
+  f("a-form").addEventListener("change", () => {
+    const eigen = f("a-form").value === "__eigen";
+    f("a-form-eigen").style.display = eigen ? "" : "none";
+    if (eigen) f("a-form-eigen").focus();
+  });
   f("a-abteilungen").innerHTML = ABTEILUNGEN.map((a) => `
     <label class="chip-check"><input type="checkbox" value="${a.key}"><span>${esc(a.label)}</span></label>`).join("");
   f("a-allergene").innerHTML = ALLERGENE.map((x) => `
@@ -495,6 +504,11 @@ export function initArtikel(session) {
     f("a-menge").value = a?.menge != null ? String(a.menge) : "";
     f("a-einheit").value = a?.einheit || "g";
     f("a-haltbarkeit").value = a?.haltbarkeitTage ?? "";
+    const form = a?.form || "";
+    const formAusListe = !form || FORMEN.includes(form);
+    f("a-form").value = formAusListe ? form : "__eigen";
+    f("a-form-eigen").value = formAusListe ? "" : form;
+    f("a-form-eigen").style.display = formAusListe ? "none" : "";
     f("a-saison").checked = a?.saison === true;
     f("a-zutaten").value = a?.zutaten || "";
     f("a-abteilungen").querySelectorAll("input").forEach((i) => { i.checked = (a?.abteilungen || []).includes(i.value); });
@@ -555,15 +569,19 @@ export function initArtikel(session) {
     const mengeTxt = f("a-menge").value.trim().replace(",", ".");
     const menge = mengeTxt === "" ? null : Number(mengeTxt);
     if (menge !== null && !(menge > 0)) { err.textContent = "«Menge» muss eine Zahl grösser als 0 sein."; return; }
-    // Gleicher Name ist erlaubt, wenn sich die Menge unterscheidet (z.B. Milch 200 ml / 300 ml)
+    // Form (freiwillig): aus der Liste oder eigener Text
+    const form = f("a-form").value === "__eigen" ? f("a-form-eigen").value.trim() : f("a-form").value;
+    // Gleicher Name ist erlaubt, wenn sich Menge oder Form unterscheiden (z.B. Milch 200 ml / 300 ml, Ruchbrot lang / Model)
     const einheitNeu = menge !== null ? f("a-einheit").value : null;
     const gleich = artikel.find((a) => a.id !== bearbeite?.id &&
       a.name.toLowerCase() === name.toLowerCase() &&
+      (a.form || "").toLowerCase() === form.toLowerCase() &&
       (a.menge ?? null) === menge && (a.menge == null || (a.einheit || null) === einheitNeu));
     if (gleich) {
-      err.textContent = menge === null
-        ? "Es gibt bereits einen Artikel mit diesem Namen ohne Menge. Bitte eine Menge angeben, um sie zu unterscheiden."
-        : `Es gibt bereits «${name}» mit ${String(menge).replace(".", ",")} ${einheitNeu}.`;
+      const was = [form, menge !== null ? `${String(menge).replace(".", ",")} ${einheitNeu}` : ""].filter(Boolean).join(", ");
+      err.textContent = was
+        ? `Es gibt bereits «${name}» (${was}).`
+        : "Es gibt bereits einen Artikel mit diesem Namen. Bitte Menge oder Form angeben, um sie zu unterscheiden.";
       return;
     }
     const haltTxt = f("a-haltbarkeit").value.trim();
@@ -598,6 +616,7 @@ export function initArtikel(session) {
       preisTearoom,
       menge,
       einheit: menge !== null ? f("a-einheit").value : null,
+      form,
       haltbarkeitTage,
       saison: f("a-saison").checked,
       lagerung,

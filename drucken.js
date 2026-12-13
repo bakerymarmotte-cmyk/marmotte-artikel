@@ -46,7 +46,7 @@ export function preislisteHtml(rows, { preise, filterText, katName, katRang, unt
         letzte = uk;
         return `${titel}<tr>
         <td class="pl-nr">${esc(a.artikelnummer || "")}</td>
-        <td>${esc(a.name)}${a.saison ? ' <span class="pl-saison">Saison</span>' : ""}</td>
+        <td>${esc(a.name)}${a.form ? ` (${esc(a.form)})` : ""}${a.saison ? ' <span class="pl-saison">Saison</span>' : ""}</td>
         <td class="pl-menge">${esc(mengeText(a))}</td>
         ${mitLaden ? `<td class="r">${a.preisLaden != null ? chf(a.preisLaden) : ""}</td>` : ""}
         ${mitTea ? `<td class="r">${a.preisTearoom != null ? chf(a.preisTearoom) : ""}</td>` : ""}
@@ -93,6 +93,7 @@ export function artikelblaetterHtml(rows, { katName, katRang, unterName, unterRa
       </div>
 
       <table class="ab-info">
+        ${a.form ? zeile("Form", esc(a.form)) : ""}
         ${zeile("Menge / Gewicht", esc(mengeText(a)))}
         ${zeile("Haltbarkeit", halt)}
         ${zeile("Lagerhinweis", esc(a.lagerung || ""))}
