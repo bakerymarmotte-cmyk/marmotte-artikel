@@ -21,6 +21,7 @@ export function initArtikel(session) {
   let einkauf = {};
   let offen = null;      // Artikel in der Detailansicht
   let bearbeite = null;  // Artikel im Bearbeiten-Formular (null = neu)
+  const offeneGruppen = new Set(); // aufgeklappte (Unter-)Kategorien
 
   const listEl = document.getElementById("artikel-list");
   const sucheEl = document.getElementById("suche");
@@ -129,23 +130,13 @@ export function initArtikel(session) {
     }
     const namen = [...gruppen.keys()].sort((x, y) => katRang(x) - katRang(y) || x.localeCompare(y, "de"));
 
-    listEl.innerHTML = namen.map((name) => {
-      // Innerhalb der Kategorie nach Unterkategorie ordnen; Zwischentitel bei jedem Wechsel
-      const reihe = sortEl.value === "name" ? nachName : nachNr;
-      const liste = [...gruppen.get(name)].sort((x, y) => unterRang(x) - unterRang(y) || reihe(x, y));
-      let letzte = null;
+    // Kategorien und Unterkategorien sind zuklappbar. Bei Suche oder Filter ist alles offen.
+    const alleOffen = !!(sucheEl.value.trim() || katFilterEl.value || ukFilterEl.value || saisonEl.checked);
+    const offenAttr = (key) => (alleOffen || offeneGruppen.has(key) ? " open" : "");
+    const artikelHtml = (a) => {
+      const sub = [a.artikelnummer ? `Nr. ${a.artikelnummer}` : "", mengeText(a), haltText(a)].filter(Boolean).join(" · ");
+      const enth = allergenListe(a, "enthalten").map((x) => x.kurz);
       return `
-      <div class="m-section-title">${esc(name)}</div>
-      ${(() => { const b = kategorien.find((k) => k.name === name)?.beschreibung; return b ? `<p class="kat-beschr">${esc(b)}</p>` : ""; })()}
-      ${liste.map((a) => {
-        // Hat die Kategorie Unterkategorien, werden noch nicht zugeteilte Artikel als «Ohne Unterkategorie» markiert
-        const hatUnter = unterVon(kategorien.find((k) => k.id === a.kategorieId)).length > 0;
-        const uk = unterName(a) || (hatUnter ? "Ohne Unterkategorie" : "");
-        const titel = uk && uk !== letzte ? `<div class="sub-title">${esc(uk)}</div>` : "";
-        letzte = uk;
-        const sub = [a.artikelnummer ? `Nr. ${a.artikelnummer}` : "", mengeText(a), haltText(a)].filter(Boolean).join(" · ");
-        const enth = allergenListe(a, "enthalten").map((x) => x.kurz);
-        return `${titel}
         <button class="art-item ${a.active === false ? "is-inactive" : ""}" data-id="${a.id}" type="button">
           <div class="ai-main">
             <div class="ai-name">${esc(a.name)}${a.saison ? ' <span class="tag-saison">Saison</span>' : ""}${a.active === false ? ' <span class="tag-aus">nicht im Verkauf</span>' : ""}</div>
@@ -157,9 +148,44 @@ export function initArtikel(session) {
             ${a.preisTearoom != null ? `<div><span class="ai-pl">Tea Room</span> <span class="mono">${chf(a.preisTearoom)}</span></div>` : ""}
           </div>
         </button>`;
-      }).join("")}`;
+    };
+    const anzahl = (n) => `<span class="kg-anzahl">${n}</span>`;
+
+    listEl.innerHTML = namen.map((name) => {
+      // Innerhalb der Kategorie nach Unterkategorie ordnen und gruppieren
+      const reihe = sortEl.value === "name" ? nachName : nachNr;
+      const liste = [...gruppen.get(name)].sort((x, y) => unterRang(x) - unterRang(y) || reihe(x, y));
+      const ukGruppen = [];
+      for (const a of liste) {
+        const hatUnter = unterVon(kategorien.find((k) => k.id === a.kategorieId)).length > 0;
+        const uk = unterName(a) || (hatUnter ? "Ohne Unterkategorie" : "");
+        const letzte = ukGruppen[ukGruppen.length - 1];
+        if (letzte && letzte.name === uk) letzte.artikel.push(a);
+        else ukGruppen.push({ name: uk, artikel: [a] });
+      }
+      const beschr = kategorien.find((k) => k.name === name)?.beschreibung;
+      const inhalt = ukGruppen.map((g) => g.name
+        ? `<details class="uk-gruppe" data-gruppe="${esc(name + "›" + g.name)}"${offenAttr(name + "›" + g.name)}>
+             <summary><span class="kg-name">${esc(g.name)}</span>${anzahl(g.artikel.length)}</summary>
+             ${g.artikel.map(artikelHtml).join("")}
+           </details>`
+        : g.artikel.map(artikelHtml).join("")).join("");
+      return `
+      <details class="kat-gruppe" data-gruppe="${esc(name)}"${offenAttr(name)}>
+        <summary><span class="kg-name">${esc(name)}</span>${anzahl(liste.length)}</summary>
+        ${beschr ? `<p class="kat-beschr">${esc(beschr)}</p>` : ""}
+        ${inhalt}
+      </details>`;
     }).join("");
   }
+
+  // Offene Gruppen merken (bleiben bei Live-Aktualisierungen offen; beim Neustart alles zu)
+  listEl.addEventListener("toggle", (e) => {
+    const d = e.target;
+    if (!d.matches?.("details[data-gruppe]")) return;
+    if (sucheEl.value.trim() || katFilterEl.value || ukFilterEl.value || saisonEl.checked) return; // Filter: alles offen
+    if (d.open) offeneGruppen.add(d.dataset.gruppe); else offeneGruppen.delete(d.dataset.gruppe);
+  }, true);
 
   listEl.addEventListener("click", (e) => {
     const b = e.target.closest(".art-item");
